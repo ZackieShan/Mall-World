@@ -1,0 +1,44 @@
+{
+  "name": "mall-world",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A first-person walk through a shopping mall you remember from a dream.",
+  "author": "ZackieShan",
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win portable --x64 --publish never",
+    "test:win": "node tests/windows.cjs"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.zackieshan.mallworld",
+    "productName": "Mall World",
+    "asar": true,
+    "files": [
+      "desktop/main.cjs",
+      "desktop/mall.ico",
+      "index.html",
+      "game.js",
+      "engine.js",
+      "people.js",
+      "stages.js",
+      "audio.js",
+      "assets/**/*",
+      "vendor/three/**/*",
+      "licenses/**/*",
+      "README.md"
+    ],
+    "win": {
+      "icon": "desktop/mall.ico",
+      "target": "portable",
+      "artifactName": "Mall-World-Windows-x64.exe"
+    },
+    "portable": {
+      "requestExecutionLevel": "user"
+    }
+  }
+}

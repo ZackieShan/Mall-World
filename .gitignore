@@ -6,3 +6,6 @@ __pycache__/
 
 # optional browser tests
 node_modules/
+
+# Packaged desktop builds
+dist/
