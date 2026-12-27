@@ -1,12 +1,12 @@
 # The Mall World
 
-A first-person liminal-space walk through a dream. You don't remember falling
-asleep. You are standing outside a clothing store in a shopping mall from the
-1980s. It is familiar, and you have never been here when you were awake.
-
 [![Download for Windows — portable x64 EXE](desktop/download.svg)](https://github.com/ZackieShan/Mall-World/releases/latest/download/Mall-World-Windows-x64.exe)
 
 **Windows 10 or 11, x64** · [Release notes and checksum](https://github.com/ZackieShan/Mall-World/releases/latest) · [Build from source](#build-for-windows)
+
+A first-person liminal-space walk through a dream. You don't remember falling
+asleep. You are standing outside a clothing store in a shopping mall from the
+1980s. It is familiar, and you have never been here when you were awake.
 
 Open `Mall-World-Windows-x64.exe` to play offline. The first launch can take
 a few seconds while it unpacks. Press `F11` for fullscreen or `Esc` to pause.
