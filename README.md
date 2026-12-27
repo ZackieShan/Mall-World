@@ -4,6 +4,14 @@ A first-person liminal-space walk through a dream. You don't remember falling
 asleep. You are standing outside a clothing store in a shopping mall from the
 1980s. It is familiar, and you have never been here when you were awake.
 
+[![Download for Windows — portable x64 EXE](desktop/download.svg)](https://github.com/ZackieShan/Mall-World/releases/latest/download/Mall-World-Windows-x64.exe)
+
+**Windows 10 or 11, x64** · [Release notes and checksum](https://github.com/ZackieShan/Mall-World/releases/latest) · [Build from source](#build-for-windows)
+
+Open `Mall-World-Windows-x64.exe` to play offline. The first launch can take
+a few seconds while it unpacks. Press `F11` for fullscreen or `Esc` to pause.
+The portable EXE is unsigned, so Windows may show an unknown publisher warning.
+
 The game follows the "Mall World" shared dream in the order people tell it:
 
 1. **The mall.** The fountain, the food court, a bookstore, a candle store that
@@ -58,6 +66,24 @@ occlusion, smaller shadow map), `?high` (full rendering on a phone, and the
 full-size lightmaps on any machine), `?2k` (half-size lightmaps), `?scale=0.75`
 (render at a fraction of the window),
 `?stage=<mall|ride|hall|upper|bath|hosp|beach|school>` (start somewhere else).
+
+## Build for Windows
+
+On Windows x64 with Node.js 24 and npm, open a terminal in this folder and run
+
+    npm ci
+    npm run build:win
+    npm run test:win
+
+The portable executable is `dist/Mall-World-Windows-x64.exe`. It includes the
+Electron runtime, local copy of three.js, game files and baked assets. The
+build requires internet access to download tools. Playing is offline.
+The test starts the packaged game using software WebGL and checks that the
+mall renders with its shoppers. Use `npm start` to run the desktop app from source.
+
+To build on GitHub, open [Windows portable](https://github.com/ZackieShan/Mall-World/actions/workflows/windows.yml)
+and select **Run workflow**. The completed run includes a downloadable
+artifact containing the tested EXE.
 
 ## Checking the route
 
