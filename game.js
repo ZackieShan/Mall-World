@@ -12,10 +12,11 @@ import { stageDefs, dbg } from './stages.js';
 // ------------------------------------------------------------------- state
 export const audio = createAudio();
 export const S = {
-  mode: 'title',          // title | play | end
+  mode: 'title', paused: false,          // title | play | end
   stage: null, seen: {}, time: 0, startedAt: 0, lockMove: false, lockLook: false,
 };
-export const player = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, bob: 0, stride: 0, r: 0.3, eye: 1.62, surface: 'tile', speedK: 1 };
+export const player = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, bob: 0, stride: 0, r: 0.3, eye: 1.62, surface: 'tile', speedK: 1, walkSpeed: 1.85 };
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const keys = {};
 const input = { mx: 0, mz: 0, lookX: 0, lookY: 0, run: false, use: false };
 
@@ -23,18 +24,25 @@ const input = { mx: 0, mz: 0, lookX: 0, lookY: 0, run: false, use: false };
 const msgEl = $('msg');
 const msgQueue = [];
 let msgUntil = 0, msgGap = 0;
-export function say(text, hold = 4.4) { msgQueue.push({ text, hold }); }
+export function say(text, hold = 4.4) { msgQueue.push({ text, hold, expires: S.time + 15 }); }
+// Immediate feedback takes precedence over the narrator.
+export function sayNow(text, hold) {
+  clearMessages();
+  say(text, hold);
+  updateMessages(S.time);
+}
 export function sayOnce(key, text, hold) { if (S.seen[key]) return false; S.seen[key] = true; say(text, hold); return true; }
 function updateMessages(t) {
   if (msgUntil && t > msgUntil) { msgEl.classList.remove('on'); msgUntil = 0; msgGap = t + 0.8; }
-  if (!msgUntil && t > msgGap && msgQueue.length) {
+  while (msgQueue.length && msgQueue[0].expires < t) msgQueue.shift();
+  if (!msgUntil && t >= msgGap && msgQueue.length) {
     const m = msgQueue.shift();
     msgEl.textContent = m.text;
     msgEl.classList.add('on');
     msgUntil = t + m.hold;
   }
 }
-export function clearMessages() { msgQueue.length = 0; msgEl.classList.remove('on'); msgUntil = 0; }
+export function clearMessages() { msgQueue.length = 0; msgEl.classList.remove('on'); msgUntil = msgGap = 0; }
 
 // something said out loud by someone in the dream: sits higher, in quotes
 const voiceEl = $('voice');
@@ -45,12 +53,18 @@ export function voice(text, hold = 2.6) { voiceEl.textContent = text; voiceEl.cl
 const promptEl = $('prompt');
 let promptAction = null;
 export function prompt(text, action) {
-  if (promptAction === action && promptEl.dataset.t === text) return;
-  promptAction = action; promptEl.dataset.t = text || '';
+  promptAction = text ? action : null;
+  if (promptEl.dataset.t === text) return;
+  promptEl.dataset.t = text || '';
   promptEl.textContent = text ? (TOUCH ? text : text + '   (E)') : '';
   promptEl.classList.toggle('on', !!text);
 }
-function doUse() { if (promptAction) { const a = promptAction; prompt('', null); a(); } }
+function doUse() {
+  if (S.mode !== 'play' || S.paused || !promptAction) return;
+  const action = promptAction;
+  prompt('', null);
+  action();
+}
 promptEl.addEventListener('click', doUse);
 promptEl.addEventListener('touchend', (e) => { e.preventDefault(); doUse(); });
 
@@ -61,7 +75,6 @@ export function fade(to, color = '#000', ms = 1400) {
   fadeState.target = to; fadeState.rate = ms <= 0 ? 1e9 : 1000 / ms;
   if (ms <= 0) { fadeState.v = to; post.fade = to; }
 }
-export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ------------------------------------------------------------ grade + fog
 const grade = { exposure: 1, fog: new THREE.Color(0.5, 0.5, 0.5), density: 0.004, tint: new THREE.Color(1, 1, 1), bloom: 0.55, grain: 0.055, sat: 0.92, warp: 0 };
@@ -80,7 +93,7 @@ function updateGrade(dt) {
   for (const key of ['exposure', 'density', 'bloom', 'grain', 'sat', 'warp']) gradeNow[key] += (grade[key] - gradeNow[key]) * k;
   scene.fog.color.lerp(grade.fog, k); post.tint.lerp(grade.tint, k);
   scene.fog.density = gradeNow.density;
-  post.exposure = gradeNow.exposure; post.bloom = gradeNow.bloom; post.grain = gradeNow.grain; post.sat = gradeNow.sat; post.warp = gradeNow.warp;
+  post.exposure = gradeNow.exposure; post.bloom = gradeNow.bloom; post.grain = gradeNow.grain; post.sat = gradeNow.sat; post.warp = reducedMotion.matches ? 0 : gradeNow.warp;
   fadeState.v += Math.sign(fadeState.target - fadeState.v) * Math.min(Math.abs(fadeState.target - fadeState.v), fadeState.rate * dt);
   post.fade = fadeState.v;
 }
@@ -122,29 +135,64 @@ export function collide(p, r) {
 export const inRect = (r, x, z, pad = 0) => x > r[0] - pad && x < r[2] + pad && z > r[1] - pad && z < r[3] + pad;
 
 // -------------------------------------------------------------------- input
+let locked = false, dragging = false;
+function lock() {
+  if (TOUCH || locked || !canvas.requestPointerLock) return;
+  try { canvas.requestPointerLock()?.catch(() => {}); } catch { /* drag-to-look still works */ }
+}
+function resetInput() {
+  for (const k in keys) keys[k] = false;
+  dragging = input.run = false;
+  touches.move = touches.look = null;
+  stick.style.display = 'none';
+  input.mx = input.mz = input.lookX = input.lookY = 0;
+  player.vx = player.vz = 0;
+}
+function pause() {
+  if (S.mode !== 'play' || S.paused) return;
+  S.paused = true;
+  resetInput();
+  audio.pause();
+  $('pause').classList.remove('hidden');
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+}
+function resume() {
+  if (!S.paused || document.hidden) return;
+  S.paused = false;
+  last = 0;
+  $('pause').classList.add('hidden');
+  audio.resume();
+  lock();
+}
 addEventListener('keydown', (e) => {
+  if (S.mode !== 'play') return;
+  if (e.code === 'Escape' && !e.repeat) { pause(); return; }
+  if (S.paused) {
+    if (e.code === 'Enter' && !e.repeat) { e.preventDefault(); resume(); }
+    return;
+  }
   keys[e.code] = true;
-  if (e.code === 'KeyE' || e.code === 'Enter') doUse();
+  if ((e.code === 'KeyE' || e.code === 'Enter') && !e.repeat) { e.preventDefault(); doUse(); }
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
-addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
-
-let locked = false, dragging = false, everLocked = false;
-function lock() {
-  if (TOUCH || !canvas.requestPointerLock) return;
-  try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* drag-to-look still works */ }
-}
+addEventListener('blur', pause);
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 document.addEventListener('pointerlockchange', () => {
+  const wasLocked = locked;
   locked = document.pointerLockElement === canvas;
-  $('pause').classList.toggle('hidden', locked || S.mode !== 'play' || !everLocked);
-  if (locked) everLocked = true;
+  if (wasLocked && !locked) pause();
 });
-$('pause').addEventListener('click', () => { lock(); $('pause').classList.add('hidden'); });
-canvas.addEventListener('mousedown', () => { dragging = true; if (S.mode === 'play') { if (!locked) lock(); else doUse(); } });
+$('pause').addEventListener('click', resume);
+$('pauseTouch').addEventListener('click', pause);
+canvas.addEventListener('mousedown', () => {
+  if (S.mode !== 'play' || S.paused) return;
+  dragging = true;
+  if (!locked) lock(); else doUse();
+});
 addEventListener('mouseup', () => { dragging = false; });
 addEventListener('mousemove', (e) => {
-  if (S.mode !== 'play') return;
+  if (S.mode !== 'play' || S.paused) return;
   if (locked || dragging) { input.lookX += e.movementX; input.lookY += e.movementY; }
 });
 
@@ -153,6 +201,7 @@ const stick = $('stick'), nub = stick.firstElementChild;
 const touches = { move: null, look: null };
 canvas.addEventListener('touchstart', (e) => {
   e.preventDefault();
+  if (S.mode !== 'play' || S.paused) return;
   for (const t of e.changedTouches) {
     if (t.clientX < innerWidth * 0.45 && !touches.move) {
       touches.move = { id: t.identifier, x0: t.clientX, y0: t.clientY };
@@ -162,6 +211,7 @@ canvas.addEventListener('touchstart', (e) => {
 }, { passive: false });
 canvas.addEventListener('touchmove', (e) => {
   e.preventDefault();
+  if (S.mode !== 'play' || S.paused) return;
   for (const t of e.changedTouches) {
     if (touches.move && t.identifier === touches.move.id) {
       let dx = (t.clientX - touches.move.x0) / 55, dy = (t.clientY - touches.move.y0) / 55;
@@ -200,7 +250,7 @@ function updatePlayer(dt, t) {
     let mz = input.mz + (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
     const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
     const run = keys.ShiftLeft || keys.ShiftRight || input.run;
-    const speed = (run ? 5.4 : 3.1) * player.speedK;
+    const speed = (run ? 5.1 : player.walkSpeed) * player.speedK;
     const s = Math.sin(player.yaw), c = Math.cos(player.yaw);
     const tx = (mx * c + mz * s) * speed, tz = (-mx * s + mz * c) * speed;
     const k = 1 - Math.exp(-dt * 10);
@@ -209,18 +259,20 @@ function updatePlayer(dt, t) {
     const steps = Math.max(1, Math.ceil(dt / 0.02));          // small steps so a slow frame can't skip through a wall
     for (let i = 0; i < steps; i++) { player.x += player.vx * dt / steps; player.z += player.vz * dt / steps; collide(player, player.r); }
     moved = Math.hypot(player.x - ox, player.z - oz);
-    player.stride += moved;
-    if (player.stride > (run ? 1.05 : 0.78)) { player.stride = 0; audio.step(player.surface); }
-    player.bob += moved * 2.0;
+    // One cycle per footfall. Keep the fractional step through changes of pace.
+    player.stride += moved / (run ? 1.28 : Math.max(0.76, player.walkSpeed / 2.25));
+    if (player.stride >= 1) { player.stride %= 1; audio.step(player.surface); }
   } else { player.vx = player.vz = 0; }
+  const bob = -Math.cos(player.stride * 2 * Math.PI) * 0.023 * Math.min(1, moved / dt);
+  player.bob += (bob - player.bob) * (1 - Math.exp(-dt * 24));
   sync(t);
   return moved;
 }
 // put the camera where the player is (stages that carry the player call this again after moving them)
 export function sync(t = S.time) {
-  const sh = cam.shake ? (Math.sin(t * 47) + Math.sin(t * 31.7)) * 0.5 * cam.shake : 0;
-  camera.position.set(player.x, player.y + player.eye + Math.sin(player.bob * 2) * 0.03 + cam.lift + sh * 0.02, player.z);
-  camera.rotation.set(player.pitch + sh * 0.004, player.yaw, cam.roll);
+  const sh = !reducedMotion.matches && cam.shake ? (Math.sin(t * 47) + Math.sin(t * 31.7)) * 0.5 * cam.shake : 0;
+  camera.position.set(player.x, player.y + player.eye + (reducedMotion.matches ? 0 : player.bob) + cam.lift + sh * 0.02, player.z);
+  camera.rotation.set(player.pitch + sh * 0.004, player.yaw, reducedMotion.matches ? 0 : cam.roll);
 }
 
 // ---------------------------------------------------------------- the signs
@@ -228,7 +280,7 @@ const v3 = new THREE.Vector3(), fwd = new THREE.Vector3();
 function updateSigns(dt) {
   camera.getWorldDirection(fwd);
   for (const s of dyn.signs) {
-    if (!s.zone.group.visible) continue;
+    if (!s.zone.group.visible || !s.g.visible) continue;
     s.g.getWorldPosition(v3).sub(camera.position);
     const dist = v3.length();
     if (dist > 60) continue;
@@ -254,11 +306,13 @@ export function remember() {
   if (memories.length < 14) memories.push(new THREE.WebGLRenderTarget(256, 144, { type: THREE.HalfFloatType, depthBuffer: false }));
   capture(memories[memNext % memories.length]); memNext++;
 }
-export const ctx = { fx, S, player, cam, audio, say, sayOnce, voice, prompt, fade, wait, setGrade, showZones, addColliders, colliders, dynColliders, memories, remember,
+export const ctx = { fx, S, player, cam, audio, say, sayOnce, sayNow, voice, prompt, fade, setGrade, showZones, addColliders, colliders, dynColliders, memories, remember,
   collide, inRect, goStage, clearMessages, keys, input, endDream, sync };
 let stage = null;
 export async function goStage(name, opts = {}) {
   if (stage && stage.exit) stage.exit(ctx);
+  clearMessages();
+  voiceEl.classList.remove('on'); voiceUntil = 0;
   prompt('', null);
   dynColliders.length = 0;
   S.lockMove = S.lockLook = false;
@@ -266,6 +320,7 @@ export async function goStage(name, opts = {}) {
   player.speedK = 1;
   S.stage = name;
   stage = stageDefs[name];
+  player.walkSpeed = stage.walkSpeed || 1.85;
   showZones(stage.zones || [], stage.solid);
   dyn.sky.visible = !!stage.sky;
   dyn.sky.material.color.setScalar(stage.skyGain || 1);
@@ -282,22 +337,30 @@ async function begin() {
   $('title').classList.add('hidden');
   fade(1, '#000', 0);
   S.mode = 'play';
-  S.startedAt = performance.now();
+  S.startedAt = S.time;
+  $('pauseTouch').hidden = !TOUCH;
   lock();
   const first = params.get('stage') || 'mall';
   const o = { instant: true };
   for (const [k, v] of params) if (k.startsWith('o.')) o[k.slice(2)] = v;       // ?stage=upper&o.at=dept (for testing)
   await goStage(stageDefs[first] ? first : 'mall', o);
-  await wait(60);
   fade(0, '#000', 2600);
-  setTimeout(() => { if (!locked && !TOUCH && S.mode === 'play') say('drag to look around.', 3.5); }, 9000);
 }
 $('enter').addEventListener('click', begin);
 $('again').addEventListener('click', async () => {
   $('end').classList.add('hidden');
-  clearMessages(); S.seen = {};
+  S.seen = {};
+  for (const s of dyn.signs) {
+    s.mix = s.hold = s.shapes.material.opacity = 0;
+    s.words.material.opacity = 1;
+  }
   for (const d of Object.values(stageDefs)) if (d.reset) d.reset(ctx);
-  S.mode = 'play'; S.startedAt = performance.now();
+  resetInput();
+  for (const target of memories) target.dispose();
+  memories.length = memNext = memAt = 0;
+  player.bob = player.stride = 0;
+  S.mode = 'play'; S.startedAt = S.time;
+  $('pauseTouch').hidden = !TOUCH;
   audio.start(); lock();
   await goStage('mall', { instant: true });
   fade(0, '#000', 2600);
@@ -306,7 +369,9 @@ $('again').addEventListener('click', async () => {
 export async function endDream() {
   if (S.mode !== 'play') return;
   S.mode = 'end';
-  const mins = Math.max(1, Math.round((performance.now() - S.startedAt) / 60000));
+  $('pauseTouch').hidden = true;
+  resetInput();
+  const mins = Math.max(1, Math.round((S.time - S.startedAt) / 60));
   $('endstat').textContent = `${mins} minute${mins === 1 ? '' : 's'} asleep`;
   $('end').classList.remove('hidden');
   if (document.exitPointerLock) document.exitPointerLock();
@@ -317,12 +382,18 @@ export async function endDream() {
 let last = 0;
 function frame(ms) {
   requestAnimationFrame(frame);
-  const t = ms / 1000, dt = Math.min(0.1, t - last || 0.016);
-  if (S.mode === 'play' && last) govern(t - last);
-  last = t; S.time = t;
+  if (S.paused) return;
+  // Motion, captions, fades and scene changes share a clock that stops on pause.
+  const elapsed = last ? (ms - last) / 1000 : 0.016;
+  const dt = Math.max(0.001, Math.min(0.1, elapsed));
+  if (S.mode === 'play' && last) govern(elapsed);
+  last = ms;
+  S.time += dt;
+  const t = S.time;
   updateMessages(t);
   if (voiceUntil && t > voiceUntil) { voiceEl.classList.remove('on'); voiceUntil = 0; }
   if (S.mode === 'play' && stage) {
+    if (!TOUCH && !locked && S.stage === 'mall' && t - S.startedAt > 9) sayOnce('drag', 'drag to look around.', 3.5);
     const moved = updatePlayer(dt, t);
     dynColliders.length = 0;
     updatePeople(dt, t, player, dynColliders);
@@ -338,7 +409,7 @@ function frame(ms) {
   }
   camera.updateMatrixWorld();
   for (const d of Object.values(stageDefs)) if (d.always) d.always(ctx, dt, t);
-  updateSigns(dt);
+  if (S.mode === 'play') updateSigns(dt);
   updateAmbient(t);
   updateGrade(dt);
   if (stage && stage.pre) stage.pre(ctx, dt, t);

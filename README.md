@@ -45,14 +45,37 @@ serve the game's folder (the one with `index.html` in it):
 | walk | `W A S D` or arrow keys (left thumb on a phone) |
 | look | mouse: click the view to capture it, or drag (right thumb on a phone) |
 | use | `E`, or click / tap the prompt |
-| hurry | `Shift` |
-| pause | `Esc` |
+| hurry | `Shift` or push the left thumb farther |
+| pause | `Esc` or tap Ⅱ on a touch screen |
+| resume | `Enter` or click / tap the pause window |
+
+Walking forward on the escalator speeds up the climb. Losing focus pauses
+the game, including sound, captions and transitions. The system setting
+for reduced motion disables head bob, camera shake, roll and lens warp.
 
 Options, added to the address: `?low` (lighter rendering: no mirror, no ambient
 occlusion, smaller shadow map), `?high` (full rendering on a phone, and the
 full-size lightmaps on any machine), `?2k` (half-size lightmaps), `?scale=0.75`
 (render at a fraction of the window),
 `?stage=<mall|ride|hall|upper|bath|hosp|beach|school>` (start somewhere else).
+
+## Checking the route
+
+Run `node tests/routes.cjs` to check the exported walking paths against
+the furniture. After changing a path or collider, keep the Blender source
+and `assets/world.json` in sync.
+
+The optional browser checks use Chromium, Node.js and Playwright Core.
+With the local server running on port 8000, run these from the game folder.
+
+    npm install --no-save --package-lock=false playwright-core
+    node tests/playability.cjs
+
+Set `CHROMIUM` to your browser executable if it is outside
+`/usr/bin/chromium`. For another port, pass a URL such as
+`http://127.0.0.1:8766/` as the first argument. These tests use debug
+checkpoints, skip GPU drawing and advance the game clock in fixed steps.
+Check lighting, touch input and audio in the game itself.
 
 ## How it is made
 

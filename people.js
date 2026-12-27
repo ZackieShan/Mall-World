@@ -118,16 +118,30 @@ export function play(p, name, fade = 0.3) {
   p.cur = a; p.clip = name;
 }
 
-function advance(p, dist) {
+function advance(p, dt) {
   const path = p.def.path, n = path.length;
-  let a = path[p.seg], b = path[(p.seg + 1) % n];
-  let len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  p.t = (p.t || 0) + dist / Math.max(0.01, len);
-  while (p.t >= 1) { p.t -= 1; p.seg = (p.seg + 1) % n; a = path[p.seg]; b = path[(p.seg + 1) % n]; len = Math.hypot(b[0] - a[0], b[1] - a[1]); }
-  p.x = a[0] + (b[0] - a[0]) * p.t; p.z = a[1] + (b[1] - a[1]) * p.t;
-  const want = Math.atan2(b[0] - a[0], b[1] - a[1]);
-  let d = want - p.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
-  p.yaw += d * Math.min(1, dist * 4 + 0.02);
+  if (p.rest > 0) {
+    p.rest -= dt;
+    // Turn in place before starting back down an aisle.
+    if (p.rest < 0.65) {
+      const next = path[(p.seg + 1) % n];
+      face(p, next[0], next[1], dt, 7);
+    }
+    if (p.rest <= 0) play(p, 'walk');
+    return;
+  }
+  const a = path[p.seg], b = path[(p.seg + 1) % n];
+  const dx = b[0] - a[0], dz = b[1] - a[1];
+  p.t = Math.min(1, p.t + p.speed * dt / Math.max(0.01, Math.hypot(dx, dz)));
+  p.x = a[0] + dx * p.t; p.z = a[1] + dz * p.t;
+  if (!dt) p.yaw = Math.atan2(dx, dz);
+  else face(p, p.x + dx, p.z + dz, dt, 7);
+  if (p.t === 1) {
+    p.seg = (p.seg + 1) % n;
+    p.t = 0;
+    p.rest = p.def.pause || (n === 2 ? 1.1 : 0);
+    if (p.rest) play(p, 'idle');
+  }
 }
 
 // walk somebody to a point (the stage decides where); returns true when there
@@ -157,7 +171,7 @@ export function updatePeople(dt, t, player, dyn) {
     if (d2 > 70 * 70) { p.root.visible = false; continue; }
     p.root.visible = true;
     if (!p.frozen) {
-      if (p.k === 'walk' && p.def.path) advance(p, p.speed * dt);
+      if (p.k === 'walk' && p.def.path) advance(p, dt);
       p.mixer.update(dt);
     }
     p.root.position.set(p.x, p.y, p.z); p.root.rotation.y = p.yaw;
@@ -178,7 +192,10 @@ export function updatePeople(dt, t, player, dyn) {
       }
     }
     // they walk as if you were not there: you are the one who gets out of the way
-    if (dyn && p.bump && d2 < 9 && Math.abs(w.y - player.y) < 1) dyn.push([w.x - 0.24, w.z - 0.24, w.x + 0.24, w.z + 0.24]);
+    if (dyn && p.bump && d2 < 9 && Math.abs(w.y - player.y) < 1) {
+      p.root.getWorldPosition(w);
+      dyn.push([w.x - 0.24, w.z - 0.24, w.x + 0.24, w.z + 0.24]);
+    }
   }
 }
 

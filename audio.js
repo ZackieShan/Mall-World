@@ -93,10 +93,10 @@ export function createAudio() {
     const beat = ctx.createOscillator(); beat.type = 'square'; beat.frequency.value = 2.05; const bd = ctx.createGain(); bd.gain.value = 0.12; beat.connect(bd).connect(thump.gain); beat.start();
     loopNoise(gain(0.05, bus.party), 'bandpass', 700, 0.6);
   }
-  function play(name, vol = 0.5, rate = 1) {
+  function play(name, vol = 0.5, rate = 1, delay = 0) {
     if (!ctx || !samples[name]) return false;
     const src = ctx.createBufferSource(); src.buffer = samples[name]; src.playbackRate.value = rate;
-    src.connect(gain(vol)); src.start();
+    src.connect(gain(vol)); src.start(ctx.currentTime + delay);
     return true;
   }
 
@@ -138,8 +138,29 @@ export function createAudio() {
 
   return {
     start,
+    pause() {
+      if (!ctx) return;
+      clearTimeout(muzakTimer);
+      ctx.suspend();
+    },
+    resume() {
+      if (!ctx) return;
+      ctx.resume();
+      muzakTimer = setTimeout(scheduleMuzak, 3600);
+    },
+    // A tray hitting tile, heard over the room tone from the food court.
+    clatter(pan) {
+      if (!ctx) return;
+      const out = ctx.createStereoPanner();
+      out.pan.value = pan;
+      out.connect(master);
+      for (const [when, freq, vol] of [[0, 450, 0.24], [0.03, 2750, 0.14], [0.16, 1850, 0.10], [0.29, 2200, 0.055]]) {
+        burst({ when, freq, vol, q: 5, dur: 0.32, to: out });
+      }
+    },
     step(surface) {
       if (surface === 'sand') burst({ type: 'lowpass', freq: 700, vol: 0.10, dur: 0.16 });
+      else if (surface === 'carpet') burst({ type: 'lowpass', freq: 370 + Math.random() * 80, vol: 0.09, dur: 0.10 });
       else { burst({ type: 'bandpass', freq: 1700 + Math.random() * 500, q: 1.2, vol: 0.085, dur: 0.05 }); burst({ type: 'lowpass', freq: 180, vol: 0.14, dur: 0.07 }); }
     },
     chime(i = 0) { [0, 4, 7, 12].forEach((s, k) => ping(523.25 * Math.pow(2, (s + i) / 12), k * 0.11, 1.6, 0.085)); },
@@ -152,7 +173,7 @@ export function createAudio() {
       for (let i = 0; i < n; i++) burst({ freq: 1100 + Math.random() * 1700, q: 1.4, vol: 0.05 + Math.random() * 0.05, dur: 0.035, when: Math.random() * 3.2 * (0.5 + amount / 2) + Math.random() * 0.4 });
     },
     play,
-    flap(n = 6) { for (let i = 0; i < n; i++) setTimeout(() => play(Math.random() < 0.5 ? 'splitflap_many_1' : 'splitflap_few_2', 0.35, 0.9 + Math.random() * 0.25), i * 90 + Math.random() * 60); },
+    flap(n = 6) { for (let i = 0; i < n; i++) play(Math.random() < 0.5 ? 'splitflap_many_1' : 'splitflap_few_2', 0.35, 0.9 + Math.random() * 0.25, i * 0.09 + Math.random() * 0.06); },
     slide() { if (!play('door_slide', 0.5)) burst({ type: 'bandpass', freq: 500, q: 0.7, vol: 0.2, dur: 0.9 }); },
     swing() { if (!play('door_swing_open', 0.6)) burst({ type: 'lowpass', freq: 300, vol: 0.3, dur: 0.4 }); },
     ding() { ping(1046.5, 0, 1.8, 0.09); ping(784, 0.28, 2.2, 0.08); },

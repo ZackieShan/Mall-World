@@ -197,8 +197,8 @@ def build_hospital():
         sx_, sy_, a = seats[k]
         person("sit", who[k % 6], sx_, sy_, a)
     person("idle", "man_a", -1.2, Y0 + 13.5, math.pi / 2); person("idle", "woman_b", 1.6, Y0 + 14.2, math.pi / 2)
-    for wk, path in (("woman_a", [(-3, Y0 + 3), (-3, Y1 - 5), (2.5, Y1 - 5), (2.5, Y0 + 3)]), ("man_b", [(15, Y0 + 3), (15, Y1 - 4), (-9, Y1 - 4), (-9, Y0 + 3)]),
-                     ("boy", [(-17.5, Y0 + 5), (-17.5, Y1 - 6), (-10, Y1 - 6), (-10, Y0 + 5)])):
+    for wk, path in (("woman_a", [(-3, Y0 + 3), (-3, Y1 - 5), (2.5, Y1 - 5), (2.5, Y0 + 3)]), ("man_b", [(15, Y0 + 3), (15, Y1 - 4), (-8.5, Y1 - 4), (-8.5, Y0 + 3)]),
+                     ("boy", [(-17.5, Y0 + 5), (-17.5, Y1 - 6), (-10.45, Y1 - 6), (-10.45, Y0 + 5)])):
         person("walk", wk, path=path)
     hp = z.P(-0.47, Y1 - 0.08)
     info["day_door"] = {"hinge": [hp[0], hp[2]], "w": 0.94, "p": z.P(0, Y1 - 0.3)}
@@ -310,6 +310,10 @@ def build_shore():
     fence(100, -47, 100, 2); fence(62, 0.4, 100, 0.4); fence(-102, 0.4, -50, 0.4); fence(-102, -47, -102, -38)
     collide(50, 0.25, 62, 0.55)      # where the road goes through: only the trolley does
     collide(-112, -54, 112, -53.4); collide(100, -54, 100.4, -47); collide(-102.4, -54, -102, -47)
+    # The trolley can pass the hotel. On foot the beach ends at its facade.
+    collide(-104, -38, -103.7, 0.55)
+    collide(-104, 0.25, -102, 0.55)
+    collide(-104, -38.15, -102, -37.85)
     # the hotel on the shore: somebody is having a party on the top floor
     hx0, hy0, hx1, hy1, HT = -128, -36, -104, -12, 54.0
     props.box(hx0, hy0, 0, hx1, hy1, HT, "hotel", skip="z-")

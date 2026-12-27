@@ -382,20 +382,20 @@ def build_mall():
 
     # ---- people who are only there to walk past you ---------------------------------
     arms["cw"].use()
-    person("walk", "woman_a", path=[(-43, -3.3), (-13.5, -3.3)])
-    person("walk", "man_b", path=[(-14, 3.4), (-30, 3.4), (-30, 2.6), (-14, 2.6)])
+    person("walk", "woman_a", path=[(-43, -3.3), (-15.6, -3.3)])
+    person("walk", "man_b", path=[(-14, 3.5), (-29.9, 3.5), (-29.9, 1.5), (-14, 1.5)])
     person("sit", "man_a", -20.0, 2.5, math.pi / 2 * 3, bench=1)
     shop_zone[-1].use()
     person("browse", "woman_b", -43.9, 12.9, math.pi / 2)            # in the clothing store, at the back wall
-    person("walk", "man_a", path=[(-39.4, 7.0), (-39.4, 12.4)], pause=4.0)
+    person("walk", "man_a", path=[(-39.4, 7.55), (-39.4, 12.4)], pause=4.0)
     person("browse", "man_b", -24.2, 12.9, math.pi / 2)             # candles
     person("browse", "woman_a", -33.0, -12.9, -math.pi / 2)          # books
     person("browse", "girl", -31.2, -12.9, -math.pi / 2)
-    person("walk", "woman_b", path=[(-17.6, -7.0), (-13.4, -7.0), (-13.4, -12.2), (-17.6, -12.2)], pause=3.0)
+    person("walk", "woman_b", path=[(-16.4, -7), (-14.5, -7), (-14.5, -12.2), (-16.4, -12.2)], pause=3.0)
     shop_zone[1].use()
     person("browse", "man_a", 13.2, -12.9, -math.pi / 2)
     arms["ce"].use()
-    person("walk", "woman_b", path=[(13, 3.2), (26.5, 3.2)])
+    person("walk", "woman_b", path=[(15, 3.3), (26.5, 3.3)])
     z = [zz for zz in Zone.all if zz.name == "food"][0].use()
     person("walk", "man_a", path=[(-5, 17.2), (5, 17.2), (5, 21.8), (-5, 21.8)])
 

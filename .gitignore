@@ -3,3 +3,6 @@ blender/cache/
 blender/__pycache__/
 *.blend1
 __pycache__/
+
+# optional browser tests
+node_modules/

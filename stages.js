@@ -102,7 +102,7 @@ const MALL = ['cw', 'ce', 'shops_w', 'shops_e', 'arcade', 'court', 'food'];
 let M = {};
 stageDefs.mall = {
   zones: [...MALL, 'lift'], sky: true,
-  grade: { exposure: 1.0, fog: [0.42, 0.42, 0.38], density: 0.006, tint: [1.0, 0.99, 0.95], bloom: 0.55, grain: 0.055, sat: 0.9, warp: 0 },
+  grade: { exposure: 1.0, fog: [0.42, 0.42, 0.38], density: 0.006, tint: [1.0, 0.99, 0.95], bloom: 0.55, grain: 0.033, sat: 0.9, warp: 0 },
   enter(c) {
     const sp = world.mall.spawn, p = c.player;
     Object.assign(p, { x: sp[0], z: sp[2], yaw: sp[3], pitch: 0, y: 0 });
@@ -116,6 +116,9 @@ stageDefs.mall = {
   update(c, dt, t, moved) {
     const p = c.player, S = c.S, mw = world.mall;
     M.t += dt; M.walked += moved;
+    const inShop = Math.abs(p.z) > 5 && Math.abs(p.z) < 14 && Math.abs(p.x) > 11;
+    p.surface = inCar(p) || (inShop && !c.inRect(mw.candles, p.x, p.z) && p.x < 0) ? 'carpet' : 'tile';
+    p.walkSpeed = inShop || p.z < -15 ? 1.65 : 2.05;
     // near the fountain, its water is a mirror
     const fo = mw.fountain;
     FX.mirror = fo && dist(p.x, p.z, fo.p[0], fo.p[2]) < 40 ? (M.pool = M.pool || { y: fo.y }) : null;
@@ -128,15 +131,31 @@ stageDefs.mall = {
     const ft = zones.food && zones.food.def.familyTable;
     if (ft) {
       const fam = folk('food', (q) => q.def.family), d = dist(p.x, p.z, ft[0], ft[2]);
-      if (d < 7.5 && !M.frozen) { M.frozen = true; fam.forEach((q) => { q.frozen = true; }); c.sayOnce('fam', 'the family at the table has stopped moving.', 5); }
-      if (d > 11 && M.frozen) { M.frozen = false; fam.forEach((q) => { q.frozen = false; }); }
-      const k = M.frozen ? smooth(5.0, 2.4, d) : 0;
-      fam.forEach((q) => { q.crawl.value += (k - q.crawl.value) * Math.min(1, dt * 1.5); });
-      if (M.frozen && d < 3.8) { if (c.sayOnce('skin', 'closer. something is moving under their skin.', 5)) c.audio.mix({ tones: 0.6 }); S.seen.family = true; }
-      if (d < 5.5) S.seen.family = true;
+      if (d < 7.5 && !M.frozen) {
+        M.frozen = true;
+        fam.forEach((q) => { q.frozen = true; });
+        if (!S.seen.fam) {
+          S.seen.fam = S.seen.family = true;
+          c.sayNow('the family at the table has stopped moving.', 4);
+        }
+      }
+      if (d > 11 && M.frozen) {
+        M.frozen = false;
+        fam.forEach((q) => { q.frozen = false; });
+        c.clearMessages();
+      }
+      M.crawl = M.frozen ? smooth(5.0, 2.4, d) : 0;
+      fam.forEach((q) => { q.crawl.value += (M.crawl - q.crawl.value) * Math.min(1, dt * 1.5); });
+      if (M.frozen && d < 3.8) c.sayOnce('skin', 'closer. something is moving under their skin.', 5);
+      if (!S.seen.family && !M.tray && (dist(p.x, p.z, lift.x, lift.z - 1.5) < 3.5 || M.t > 55)) {
+        M.tray = true;
+        const pan = ((ft[0] - p.x) * Math.cos(p.yaw) - (ft[2] - p.z) * Math.sin(p.yaw)) / Math.max(1, d);
+        c.audio.clatter(pan);
+        c.sayNow('a tray hits the floor in the food court.', 4);
+      }
     } else S.seen.family = true;
-    if (M.t > 170) S.seen.family = true;
-    if (S.seen.family && M.walked > 6) c.sayOnce('liftHint', 'there is a glass elevator by the fountain.', 5);
+    if (M.t > 100) S.seen.family = true;
+    if (S.seen.family && !M.frozen && M.walked > 6) c.sayOnce('liftHint', 'there is a glass elevator by the fountain.', 5);
 
     // the lift
     if (zones.lift) {
@@ -153,7 +172,7 @@ stageDefs.mall = {
       }
       liftTick(c, dt);
     }
-    c.audio.mix({ indoor: 1, muzak: 0.5, ocean: 0, arcade: 0, tones: M.frozen ? 0.45 : 0.15, hum: 0.12, air: 0.3, lift: 0, radio: 0, clock: 0, party: 0 });
+    c.audio.mix({ indoor: 1, muzak: 0.5, ocean: 0, arcade: 0, tones: M.frozen ? 0.45 + 0.15 * M.crawl : 0.15, hum: 0.12, air: 0.3, lift: 0, radio: 0, clock: 0, party: 0 });
   },
   reset() {
     M = {};
@@ -165,8 +184,8 @@ stageDefs.mall = {
 // =================================================================== 2. the lift goes down, then sideways
 let R = {};
 stageDefs.ride = {
-  zones: ['lift'],
-  grade: { exposure: 0.95, fog: [0.012, 0.013, 0.015], density: 0.0005, tint: [0.97, 1.0, 1.02], bloom: 0.85, grain: 0.07, sat: 0.85, warp: 0 },
+  zones: ['lift'], surface: 'carpet',
+  grade: { exposure: 0.95, fog: [0.012, 0.013, 0.015], density: 0.0005, tint: [0.97, 1.0, 1.02], bloom: 0.85, grain: 0.037, sat: 0.85, warp: 0 },
   enter(c, o) {
     if (!o.keep) intoCar(c.player);
     R = { t: 0 };
@@ -212,7 +231,7 @@ function initHall() {
   hall.rep = new Repeater(zones.hall, 0, hall.nj);
   for (let k = 0; k < 2 * hall.nj + 1; k++) {
     const recs = buildSigns(zones.hall);
-    recs.forEach((r) => { r.base = r.g.position.clone(); });
+    recs.forEach((r) => { r.base = r.g.position.clone(); r.lit = r.words.material.color.clone(); });
     hall.signs.push(recs);
   }
   if (!zones.esc || !world.esc || !world.esc.path) return;
@@ -271,8 +290,8 @@ function placeEsc(c, K) {
   layoutHall(c, hall.J);
 }
 stageDefs.hall = {
-  zones: ['lift', 'hall_cap', 'hall', 'esc'],
-  grade: { exposure: 1.0, fog: [0.47, 0.47, 0.43], density: 0.019, tint: [1.0, 0.99, 0.95], bloom: 0.6, grain: 0.06, sat: 0.88, warp: 0 },
+  zones: ['lift', 'hall_cap', 'hall', 'esc'], walkSpeed: 2.85,
+  grade: { exposure: 1.0, fog: [0.47, 0.47, 0.43], density: 0.019, tint: [1.0, 0.99, 0.95], bloom: 0.6, grain: 0.034, sat: 0.88, warp: 0 },
   enter(c, o) {
     const p = c.player;
     if (!o.keep) intoCar(p);
@@ -290,6 +309,7 @@ stageDefs.hall = {
   update(c, dt, t) {
     const p = c.player;
     H.t += dt;
+    p.surface = inCar(p) ? 'carpet' : 'tile';
     if (H.t > 0.8 && !H.opened) { H.opened = true; lift.want = 1; c.audio.ding(); c.audio.slide(); }
     liftTick(c, dt);
     const north = hall.capZ - p.z;
@@ -299,7 +319,18 @@ stageDefs.hall = {
       if (J !== hall.J) layoutHall(c, J);
       if (north > 1.5) c.sayOnce('hall1', 'the doors open on a part of the mall you have never seen.', 5);
       if (north > 30) c.sayOnce('hall2', 'a hundred storefronts. more. you cannot see the end of the hall.', 6);
-      if (north > 85) c.sayOnce('hall3', 'every gate is down. every light is on.', 5);
+      if (north > 78) c.sayOnce('hall3', 'every gate is down. every light is on.', 5);
+      // A single ripple of dim signs overtakes you on the way to the escalator.
+      if (north > 99 && !H.ripple) { H.ripple = H.t; c.audio.ding(); }
+      if (H.ripple && H.t - H.ripple < 17) {
+        const front = 87 + (H.t - H.ripple) * 10;
+        for (const row of hall.signs) for (const r of row) {
+          const offset = Math.abs(hall.capZ - r.g.position.z - front);
+          const gain = 0.06 + 0.94 * smooth(2, 12, offset);
+          r.words.material.color.copy(r.lit).multiplyScalar(gain);
+          r.shapes.material.color.copy(r.words.material.color);
+        }
+      }
       if (H.far > 128 && hall.K === Infinity) placeEsc(c, Math.max(hall.J, 0) + 5);
       if (hall.K < Infinity) {
         const ly = hall.escZ - p.z;
@@ -308,7 +339,8 @@ stageDefs.hall = {
       }
     } else {
       const r = H.ride, fwd = (c.keys.KeyW || c.keys.ArrowUp || c.input.mz < -0.3) ? 1 : 0;
-      r.s += (E.v + fwd * 1.0) * dt;
+      if (!fwd && r.s > 4 && r.s < 12) c.sayOnce('escWalk', 'you can still walk forward.', 3);
+      r.s += (E.v + fwd * 1.35) * dt;
       if (!fwd) { let rel = (((r.s - E.off) % E.gap) + E.gap) % E.gap; if (rel > E.gap / 2) rel -= E.gap; r.s -= rel * Math.min(1, dt * 5); }
       const [y, z, sl] = escAt(r.s), f = r.s / E.len;
       p.x += (hall.x - p.x) * Math.min(1, dt * 3); p.z = hall.escZ - y; p.y = z;
@@ -321,21 +353,28 @@ stageDefs.hall = {
       if (f > 0.66) c.sayOnce('esc3', 'steeper.', 3);
       c.setGrade({ density: 0.019 + 0.02 * f, exposure: 1.0 + 0.5 * smooth(0.8, 1.0, f) });
       if (r.s > E.len - 1.4 && !r.out) {
-        r.out = true;
+        r.out = t + 1.3;
         c.fade(1, '#fff', 1200);
-        c.wait(1300).then(() => { if (c.S.stage === 'hall') c.goStage('upper'); });
       }
     }
+    if (H.ride?.out && t >= H.ride.out) { c.goStage('upper'); return; }
     stepsTick(dt);
     c.audio.mix({ indoor: H.ride ? 0.5 : 0.9, muzak: H.ride ? 0.12 : 0.32, tones: H.ride ? 0.45 : 0.25, hum: 0.3, air: 0.25, radio: 0 });
   },
-  exit(c) { c.audio.rumble(0); if (lift.sleeve) lift.sleeve.visible = false; },
+  exit(c) {
+    for (const row of hall.signs) for (const r of row) {
+      r.words.material.color.copy(r.lit);
+      r.shapes.material.color.copy(r.words.material.color);
+    }
+    c.audio.rumble(0);
+    if (lift.sleeve) lift.sleeve.visible = false;
+  },
 };
 
 // =================================================================== 4. the upper level
 const UPPER = ['up_lobby', 'cinema', 'dept', 'breakroom', 'staffhall'];
 let U = {};
-const bath = { rep: null, ax: -34.6, az: uz(47.5), y: 14, ci: 1e9, cj: 1e9, pool: [], live: [], tried: new Set(), tries: 0, exit: null, half: false, base: 0,
+const bath = { rep: null, ax: -34.6, az: uz(47.5), y: 14, ci: 1e9, cj: 1e9, pool: [], live: [], tried: new Set(), exit: null, half: false, base: 0,
   ni: LOW ? 3 : 4, nj: LOW ? 2 : 3, px: 9, pz: 5.6, A: 1.1, x0: -3.3, w: 1.3, n: 6 };
 let movie = [];
 function initUpper() {
@@ -376,7 +415,7 @@ function staffTick(c, dt, t, inside) {
 }
 stageDefs.upper = {
   zones: [...UPPER, 'sea', 'beach'], solid: UPPER, sky: true, mirror: 'sea', mirrorHide: UPPER,
-  grade: { exposure: 2.0, fog: [0.62, 0.70, 0.74], density: 0.0011, tint: [1.0, 1.0, 0.98], bloom: 0.5, grain: 0.055, sat: 0.9, warp: 0 },
+  grade: { exposure: 2.0, fog: [0.62, 0.70, 0.74], density: 0.0011, tint: [1.0, 1.0, 0.98], bloom: 0.5, grain: 0.033, sat: 0.9, warp: 0 },
   enter(c, o) {
     const u = world.upper, p = c.player, sp = u.spawn;
     Object.assign(p, { x: sp[0], y: u.floor, z: sp[2], yaw: sp[3], pitch: 0 });
@@ -384,7 +423,11 @@ stageDefs.upper = {
     bath.base = c.colliders.length; bath.half = true; bath.ci = bath.cj = 1e9;
     show('bath', false);
     doors.back.open = doors.back.want = 0; doors.bath.open = doors.bath.want = 0;
-    folk('breakroom').forEach((q) => { q.look = 0; play(q, 'sit', 0); });
+    folk('breakroom').forEach((q) => {
+      [q.x, q.z] = q.def.p;
+      q.yaw = q.def.yaw; q.look = 0;
+      play(q, 'sit', 0);
+    });
     folk('dept', (q) => q.k === 'staff').forEach((s) => { s.posted = false; s.x = s.def.p[0]; s.z = s.def.p[1]; });
     if (o.at === 'hall') { p.x = 2; p.z = uz(47.5); p.yaw = Math.PI / 2; }
     if (o.at === 'dept') { p.x = 0; p.z = uz(20); p.yaw = 0; }
@@ -397,11 +440,13 @@ stageDefs.upper = {
     const region = c.inRect(u.cinema, p.x, p.z) ? 'cinema' : c.inRect(u.dept.rect, p.x, p.z) ? 'dept' : c.inRect(u.breakroom.rect, p.x, p.z, 0.2) ? 'break'
       : c.inRect(u.hall.rect, p.x, p.z, 0.3) ? 'hall' : p.x < u.hall.rect[0] ? 'bath' : 'lobby';
     if (region !== U.region) {
+      if (U.region) c.clearMessages();
       U.region = region;
+      p.surface = ['cinema', 'dept', 'lobby'].includes(region) ? 'carpet' : 'tile';
       // eyes get used to each room: the dark-carpeted ones are exposed up, and the windows burn out
-      c.setGrade(region === 'cinema' ? { exposure: 2.3, bloom: 0.8, sat: 0.8, grain: 0.08 } : region === 'hall' || region === 'bath' ? { exposure: 2.3, bloom: 0.5, sat: 0.75, grain: 0.07 }
-        : region === 'dept' ? { exposure: 2.5, bloom: 0.45, sat: 0.9, grain: 0.055 } : region === 'break' ? { exposure: 1.5, bloom: 0.5, sat: 0.9, grain: 0.055 }
-          : { exposure: 2.0, bloom: 0.5, sat: 0.9, grain: 0.055 });
+      c.setGrade(region === 'cinema' ? { exposure: 2.3, bloom: 0.8, sat: 0.8, grain: 0.041 } : region === 'hall' || region === 'bath' ? { exposure: 2.3, bloom: 0.5, sat: 0.75, grain: 0.037 }
+        : region === 'dept' ? { exposure: 2.5, bloom: 0.45, sat: 0.9, grain: 0.033 } : region === 'break' ? { exposure: 1.5, bloom: 0.5, sat: 0.9, grain: 0.033 }
+          : { exposure: 2.0, bloom: 0.5, sat: 0.9, grain: 0.033 });
     }
     c.audio.mix(region === 'cinema' ? { indoor: 0.25, muzak: 0, ocean: 0, tones: 0.55, hum: 0, air: 0.15, radio: 0, clock: 0 }
       : region === 'dept' ? { indoor: 0.9, muzak: 0.25, ocean: 0, tones: 0.2, hum: 0.2, air: 0.2, radio: 0.3, clock: 0 }
@@ -461,7 +506,7 @@ stageDefs.upper = {
       layoutBath(c, false);
       if (p.x < bd.p[0] - 0.4) c.sayOnce('bath1', 'a bathroom.', 3);
       const back = (bd.p[0] - p.x) * -Math.sin(p.yaw) + (bd.p[2] - p.z) * -Math.cos(p.yaw);
-      if (p.x < bd.p[0] - 5.5 && back < 0) { c.goStage('bath', { keep: true }); }
+      if (p.x < bd.p[0] - 2.8 && back < 0) { c.goStage('bath', { keep: true }); }
     }
   },
 };
@@ -474,6 +519,22 @@ function initBath() {
   const b = world.bath || {};
   if (b.period) { bath.px = b.period[0]; bath.pz = b.period[1]; bath.A = b.aisle; bath.x0 = b.x0; bath.w = b.w; bath.n = b.n; }
   bath.rep = new Repeater(zones.bath, bath.ni, bath.nj);
+  // A soft wedge of fluorescent light spills across the aisle.
+  const spill = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 2.1), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { open: { value: 0 } },
+    vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+    fragmentShader: `uniform float open; varying vec2 v;
+      void main(){
+        float edge = abs(v.x - .5);
+        float k = v.y * v.y * (1. - smoothstep(.16, .5 - .26 * v.y, edge));
+        gl_FragColor = vec4(.52, .75, .8, k * open * .16);
+      }`,
+  }));
+  spill.rotation.x = -Math.PI / 2;
+  spill.visible = false;
+  zones.bath.group.add(spill);
+  bath.spill = spill;
   const src = extras.stall_door;
   if (src) adopt(src, 'bath');
   for (let k = 0; k < 44; k++) {
@@ -512,15 +573,33 @@ function layoutBath(c, force) {
   for (; n < bath.pool.length; n++) bath.pool[n].g.visible = false;
 }
 let B = {};
+function openStall(c, d) {
+  bath.exit = d.key;
+  c.audio.swing();
+  const h = world.hosp, x = d.x + 0.35, z = d.z;
+  for (const n of ['hosp', 'airport']) zones[n].group.position.set(x - h.entry[0], bath.y, z - h.entry[2]);
+  doors.hosp.open = doors.hosp.want = 1; swingDoor(doors.hosp, 0);
+  setPortal(['hosp', 'airport'], { pos: new THREE.Vector3(x, bath.y + 0.975, z), yaw: 0, w: 0.7, h: 1.95 });
+  B.portal = { x, z };
+  bath.spill.position.set(x, 0.012, z + 1.05);
+  c.sayNow(B.found ? 'the same light. a different door.' : 'this one opens. behind it is a hospital hallway.', 4);
+  B.found = true;
+}
+function closeStall() {
+  clearPortal();
+  for (const n of ['hosp', 'airport']) zones[n].group.position.set(0, 0, 0);
+  bath.spill.visible = false;
+  B.portal = bath.exit = null;
+}
 stageDefs.bath = {
   zones: ['bath'],
-  grade: { exposure: 2.6, fog: [0.10, 0.12, 0.10], density: 0.045, tint: [0.93, 1.0, 0.92], bloom: 0.45, grain: 0.085, sat: 0.7, warp: 0.04 },
+  grade: { exposure: 2.6, fog: [0.10, 0.12, 0.10], density: 0.045, tint: [0.93, 1.0, 0.92], bloom: 0.45, grain: 0.043, sat: 0.7, warp: 0.04 },
   enter(c, o) {
     const p = c.player;
     p.y = bath.y;
     if (!o.keep) { p.x = bath.ax - 1; p.z = bath.az; p.yaw = Math.PI / 2; p.pitch = 0; }
     zones.bath.group.position.set(0, bath.y, 0);
-    bath.half = false; bath.base = 0; bath.exit = null; bath.tries = 0; bath.tried.clear();
+    bath.half = false; bath.base = 0; bath.exit = null; bath.tried.clear();
     B = { t: 0, portal: null, turned: false, yaw0: p.yaw, walked: 0 };
     layoutBath(c, true);
   },
@@ -529,37 +608,54 @@ stageDefs.bath = {
     B.t += dt; B.walked += moved;
     layoutBath(c, false);
     if (!B.turned && Math.abs(Math.atan2(Math.sin(p.yaw - B.yaw0), Math.cos(p.yaw - B.yaw0))) > 1.9) { B.turned = true; c.say('you turn around. the door you came in by is gone.', 5.5); }
-    if (B.walked > 9) c.sayOnce('bath2', 'stalls with no doors. hundreds of them. none of the toilets work.', 6);
-    if (B.walked > 34) c.sayOnce('bath3', 'a few of the stalls do have doors.', 5);
-    if (B.walked > 90 && !bath.exit) c.sayOnce('bath4', 'one of them must open.', 4);
-    let want = '', act = null;
+    if (!B.found && B.walked > 9) c.sayOnce('bath2', 'stalls with no doors. hundreds of them. none of the toilets work.', 6);
+    if (!B.found && B.walked > 34) c.sayOnce('bath3', 'a few of the stalls do have doors.', 5);
+    if (B.walked > 90 && !B.found) c.sayOnce('bath4', 'one of them must open.', 4);
+    // When the pool recycles the open door, the corridor finds another stall
+    // in the player's aisle. No second search for the original coordinates.
+    if (bath.exit && !bath.live.some(d => d.key === bath.exit)) closeStall();
+    let nearest = null, best = Infinity;
     for (const d of bath.live) {
-      const isExit = bath.exit === d.key;
-      if (isExit) { d.open = Math.min(1, d.open + dt * 1.4); d.g.rotation.y = -1.45 * d.open * d.open * (3 - 2 * d.open); }
-      if (!isExit || d.open < 0.6) { if (Math.abs(d.x - p.x) < 6 && Math.abs(d.z - p.z) < 6) c.dynColliders.push([d.x, d.z - 0.05, d.x + 0.7, d.z + 0.05]); }
-      if (!bath.exit && p.z > d.z && dist(p.x, p.z, d.x + 0.35, d.z + 0.5) < 1.1) {
-        want = bath.tried.has(d.key) ? '' : 'try the door';
-        act = () => {
-          bath.tried.add(d.key); bath.tries++;
-          if (bath.tries < 2) { c.audio.knock(); c.say('locked.', 2.5); return; }
-          bath.exit = d.key; c.audio.swing();
-          const h = world.hosp, X = d.x + 0.35, Z = d.z;
-          for (const n of ['hosp', 'airport']) zones[n].group.position.set(X - h.entry[0], bath.y, Z - h.entry[2]);
-          doors.hosp.open = doors.hosp.want = 1; swingDoor(doors.hosp, 0);
-          setPortal(['hosp', 'airport'], { pos: new THREE.Vector3(X, bath.y + 0.975, Z), yaw: 0, w: 0.7, h: 1.95 });
-          B.portal = { x: X, z: Z };
-          c.say('this one opens. behind it is a hospital hallway.', 5.5);
-        };
+      if (bath.tried.has(d.key)) continue;
+      const dz = p.z - d.z;
+      if (dz <= 0 || dz > 2.3) continue;
+      const delta = dist(p.x, p.z, d.x + 0.35, d.z + 0.5);
+      if (delta < best) { nearest = d; best = delta; }
+    }
+    if (B.found && !bath.exit && nearest && best < 7) openStall(c, nearest);
+    for (const d of bath.live) {
+      if (bath.exit === d.key) {
+        d.open = Math.min(1, d.open + dt * 1.4);
+        d.g.rotation.y = -1.45 * d.open * d.open * (3 - 2 * d.open);
+        bath.spill.visible = true;
+        bath.spill.material.uniforms.open.value = smooth(0.1, 0.95, d.open);
+        if (d.open >= 0.6) continue;
+      }
+      if (Math.abs(d.x - p.x) < 6 && Math.abs(d.z - p.z) < 6) {
+        c.dynColliders.push([d.x, d.z - 0.05, d.x + 0.7, d.z + 0.05]);
       }
     }
-    c.prompt(want, act);
-    if (B.portal && p.z < B.portal.z + 0.09 && Math.abs(p.x - B.portal.x) < 0.4) {
-      const off = zones.hosp.group.position.clone();
-      clearPortal();
-      for (const n of ['hosp', 'airport']) zones[n].group.position.set(0, 0, 0);
-      p.x -= off.x; p.z -= off.z;
-      c.goStage('hosp', { keep: true });
-      return;
+    if (!bath.exit && nearest && best < 1.1) {
+      c.prompt('try the door', () => {
+        bath.tried.add(nearest.key);
+        if (bath.tried.size < 2) { c.audio.knock(); c.sayNow('locked.', 2); return; }
+        openStall(c, nearest);
+      });
+    } else c.prompt('', null);
+    if (B.portal) {
+      const dx = p.x - B.portal.x, dz = p.z - B.portal.z;
+      // The opening is only 10 cm wider than the player. Ease a forward
+      // approach into its centre without pulling a passer-by sideways.
+      if (dz > 0 && dz < 1 && Math.abs(dx) < 0.35 && p.vz < -0.3 && Math.abs(p.vx) < -p.vz) {
+        p.x -= dx * Math.min(1, dt * 14);
+      }
+      if (dz > -0.65 && dz < 0.09 && Math.abs(dx) < 0.35) {
+        p.x -= zones.hosp.group.position.x;
+        p.z -= zones.hosp.group.position.z;
+        c.goStage('hosp', { keep: true });
+        c.sync();
+        return;
+      }
     }
     // the lights are not well
     const fl = 0.86 + 0.14 * Math.sin(t * 50) * (Math.sin(t * 2.3) > 0.6 ? 1 : 0);
@@ -567,7 +663,7 @@ stageDefs.bath = {
     c.audio.mix({ indoor: 0.3, muzak: 0, ocean: 0, tones: 0.55, hum: 0.75, air: 0.2, radio: 0, clock: 0 });
   },
   exit() {
-    clearPortal();
+    closeStall();
     for (const m of dyn.emit.light_dim || []) m.color.copy(m.userData.base);
   },
 };
@@ -584,8 +680,8 @@ function initHosp() {
   zones.hosp.group.add(dark);
 }
 stageDefs.hosp = {
-  zones: ['hosp', 'airport'],
-  grade: { exposure: 1.0, fog: [0.55, 0.60, 0.57], density: 0.014, tint: [0.95, 1.0, 0.98], bloom: 0.6, grain: 0.06, sat: 0.8, warp: 0 },
+  zones: ['hosp', 'airport'], walkSpeed: 2.25,
+  grade: { exposure: 1.0, fog: [0.55, 0.60, 0.57], density: 0.014, tint: [0.95, 1.0, 0.98], bloom: 0.6, grain: 0.034, sat: 0.8, warp: 0 },
   enter(c, o) {
     const h = world.hosp, p = c.player;
     p.y = 0;
@@ -598,7 +694,8 @@ stageDefs.hosp = {
   update(c, dt, t) {
     const h = world.hosp, p = c.player, ly = h.entry[2] - p.z;
     HP.t += dt;
-    if (!HP.shut && ly > 1.4) { HP.shut = true; doors.hosp.want = 0; c.audio.swing(); c.wait(380).then(() => c.audio.thud()); }
+    if (!HP.shut && ly > 1.4) { HP.shut = true; doors.hosp.want = 0; c.audio.swing(); HP.thud = t + 0.38; }
+    if (HP.thud && t >= HP.thud) { HP.thud = 0; c.audio.thud(); }
     const o = swingDoor(doors.hosp, dt, 3.2);
     if (HP.shut && o < 0.6) c.dynColliders.push([h.entry[0] - 0.6, h.entry[2] - 0.12, h.entry[0] + 0.6, h.entry[2] + 0.12]);
     else c.dynColliders.push([h.entry[0] - 0.8, h.entry[2] + 0.3, h.entry[0] + 0.8, h.entry[2] + 0.5]);
@@ -616,15 +713,19 @@ stageDefs.hosp = {
     // the door at the far end
     const dd = h.day_door, far = dist(p.x, p.z, dd.p[0], dd.p[2]);
     let want = '', act = null;
-    if (inAir && far < 16) c.sayOnce('day1', 'a door. there is daylight all around its edges.', 5);
-    if (!HP.opening && far < 2.0) { want = 'open the door'; act = () => { HP.opening = 0.001; doors.day.want = 1; c.audio.swing(); }; }
+    if (inAir && far < 16 && !c.S.seen.day1) {
+      c.S.seen.day1 = true;
+      c.sayNow('a door. there is daylight all around its edges.', 4);
+    }
+    if (!HP.opening && far < 2.0) { want = 'open the door'; act = () => { HP.opening = 0.001; c.S.lockMove = true; doors.day.want = 1; c.audio.swing(); }; }
     c.prompt(want, act);
     swingDoor(doors.day, dt, 0.9);
     if (!HP.opening) c.dynColliders.push([dd.hinge[0] - 0.1, dd.hinge[1] - 0.08, dd.hinge[0] + dd.w + 0.1, dd.hinge[1] + 0.08]);
     else {
       HP.opening += dt;
       c.setGrade({ exposure: 1.1 + HP.opening * 1.6, bloom: 0.6 + HP.opening });
-      if (HP.opening > 0.9 && !HP.out) { HP.out = true; c.fade(1, '#fff', 1100); c.wait(1250).then(() => { if (c.S.stage === 'hosp') c.goStage('beach'); }); }
+      if (HP.opening > 0.9 && !HP.out) { HP.out = true; c.fade(1, '#fff', 1100); }
+      if (HP.opening > 2.15) { c.goStage('beach'); return; }
     }
     c.audio.mix(inAir ? { indoor: 0.8, muzak: 0.18, ocean: 0, tones: 0.2, hum: 0.15, air: 0.5, radio: 0, clock: 0 } : { indoor: 0.3, muzak: 0, ocean: 0, tones: 0.35, hum: 0.5, air: 0.35, radio: 0, clock: 0.35 });
   },
@@ -698,6 +799,14 @@ function troRun(dt, vmax, acc = 2.2) {
   return [left < 0.05, turn];
 }
 const seatWorld = (sx, sz) => [tro.x + sx * Math.cos(tro.yaw) + sz * Math.sin(tro.yaw), tro.z - sx * Math.sin(tro.yaw) + sz * Math.cos(tro.yaw)];
+// Bound the school forecourt on foot. The trolley continues along the rails.
+function schoolApproach(c) {
+  const [x, , z] = world.shore.school_door;
+  c.addColliders([
+    [-0.9, -9, -0.35, -1.3], [-0.9, 1.3, -0.35, 9],
+    [-0.9, -9, 11, -8.7], [-0.9, 8.7, 11, 9], [10.4, -9, 11, 9],
+  ], x, z);
+}
 function trolleyTick(c, dt, t) {
   const p = c.player, sh = world.shore, T = zones.trolley.def.trolley, route = sh.route;
   const riders = folk('trolley', (q) => q.k === 'applaud');
@@ -705,32 +814,44 @@ function trolleyTick(c, dt, t) {
   if (tro.state === 'away') {
     show('trolley', false);
     const seen = (BE.park ? 1 : 0) + (BE.hotel ? 1 : 0) + (BE.water ? 1 : 0);
-    if ((seen >= 2 && BE.water && BE.t > 40) || BE.t > 150 || BE.now) {
+    if ((seen >= 2 && BE.t > 40) || BE.t > 95 || BE.now) {
       const sx = clamp(p.x, route[2][0], route[4][0] - 8);
       tro.path = polyline([route[0], [sx, route[0][1]]]); tro.s = 0; tro.v = 9; tro.yaw = 0;
+      [tro.x, tro.z] = route[0];
       tro.stop = [sx, route[0][1]]; tro.state = 'arriving';
       show('trolley', true);
       riders.forEach((q) => play(q, 'sit', 0));
       c.audio.bell();
-      c.say('a bell. a trolley is coming down the beach.', 5);
+      c.sayNow('a bell. a trolley is coming down the beach.', 5);
     }
   } else if (tro.state === 'arriving') {
     const [done] = troRun(dt, 9);
     if (done) {
-      tro.state = 'stopped'; tro.v = 0; BE.stopT = t;
+      tro.state = 'stopped'; tro.v = 0; BE.stopT = t; BE.clap = t + 3.4;
       riders.forEach((q) => { play(q, 'applaud', 0.3); q.look = 1; });
       c.audio.applause(1);
-      c.say('it pulls up. everyone on board is applauding you.', 5.5);
+      c.sayNow('it pulls up. everyone on board is applauding you.', 5.5);
     }
   } else if (tro.state === 'stopped') {
     if (t > (BE.clap || 0)) { BE.clap = t + 3.4; c.audio.applause(0.6); }
     if (t > BE.stopT + 3 && !BE.offer) { BE.offer = true; c.voice('\u201ci can take you anywhere you want to go.\u201d', 4.5); }
     for (const col of zones.trolley.def.colliders) c.dynColliders.push([col[0] + tro.x, col[1] + tro.z, col[2] + tro.x, col[3] + tro.z]);
-    if (dist(p.x, p.z, tro.x, tro.z + T.wide / 2 + 0.7) < 2.4) { want = 'get on'; act = () => { tro.state = 'boarding'; BE.board = 0; BE.from = [p.x, p.y, p.z]; c.S.lockMove = true; }; }
+    if (Math.abs(p.x - tro.x) < 1.45 && Math.abs(p.z - tro.z) < T.wide / 2 + 1.85) {
+      want = 'get on';
+      act = () => {
+        tro.state = 'boarding'; BE.board = 0; BE.from = [p.x, p.y, p.z];
+        c.S.lockMove = true;
+        c.clearMessages();
+      };
+    }
   } else if (tro.state === 'boarding') {
     BE.board += dt / 1.1;
     const k = smooth(0, 1, BE.board), [sx, sz] = seatWorld(T.seat[0], -T.seat[1]);
-    p.x = BE.from[0] + (sx - BE.from[0]) * k; p.z = BE.from[2] + (sz - BE.from[2]) * k; p.y = T.deck * k;
+    // Cross the central opening before sliding into the empty seat.
+    const aisle = smooth(0, 0.55, k), seat = smooth(0.55, 1, k);
+    p.x = BE.from[0] + (tro.x - BE.from[0]) * aisle + (sx - tro.x) * seat;
+    p.z = BE.from[2] + (tro.z - BE.from[2]) * aisle + (sz - tro.z) * seat;
+    p.y = T.deck * aisle;
     c.cam.lift = -0.42 * k;
     c.sync();
     if (BE.board >= 1) {
@@ -763,11 +884,23 @@ function trolleyTick(c, dt, t) {
     if (BE.off && BE.off < 1) {
       BE.off = Math.min(1, BE.off + dt / 1.2);
       const k = smooth(0, 1, BE.off), tx = tro.x - 2.3, tz = tro.z;
-      p.x = BE.from[0] + (tx - BE.from[0]) * k; p.z = BE.from[2] + (tz - BE.from[2]) * k; p.y = BE.from[1] * (1 - k);
+      const aisle = smooth(0, 0.45, k), step = smooth(0.45, 1, k);
+      p.x = BE.from[0] + (tro.x - BE.from[0]) * aisle + (tx - tro.x) * step;
+      p.z = BE.from[2] + (tz - BE.from[2]) * aisle;
+      p.y = BE.from[1] * (1 - step);
       c.cam.lift = -0.42 * (1 - k);
       c.sync();
-      if (BE.off >= 1) { c.S.lockMove = false; c.say('a school. the doors are open.', 5); BE.leaveT = t + 5; tro.path = polyline([[tro.x, tro.z], [tro.x, tro.z - 60]]); tro.s = 0; tro.v = 0; }
+      if (BE.off >= 1) {
+        c.S.lockMove = false; p.surface = 'tile';
+        BE.lastX = p.x;
+        schoolApproach(c);
+        c.sayNow('a school. the doors are open.', 5);
+        BE.leaveT = t + 5;
+        tro.path = polyline([[tro.x, tro.z], [tro.x, tro.z - 60]]);
+        tro.s = 0; tro.v = 0;
+      }
     }
+    if (BE.off >= 1) c.dynColliders.push([tro.x - T.wide / 2, tro.z - T.len / 2, tro.x + T.wide / 2, tro.z + T.len / 2]);
     if (BE.off >= 1 && t > BE.leaveT) { const [done] = troRun(dt, 7, 1.0); if (done) { tro.state = 'gone'; show('trolley', false); } }
   }
   if (tro.state !== 'away' && tro.state !== 'gone') troPlace(c);
@@ -779,9 +912,9 @@ function shoreAmbient(c, dt, t) {
   if (dyn.ocean && dyn.ocean.normalMap) dyn.ocean.normalMap.offset.set(t * 0.004, t * 0.007);
 }
 stageDefs.beach = {
-  zones: ['sea', 'beach', 'trolley', 'school', 'classroom'], sky: true, surface: 'sand', shadows: true, mirror: 'sea', mirrorHide: ['school', 'classroom'],
+  zones: ['sea', 'beach', 'trolley', 'school', 'classroom'], sky: true, surface: 'sand', walkSpeed: 2.45, shadows: true, mirror: 'sea', mirrorHide: ['school', 'classroom'],
   skyGain: 1.9,
-  grade: { exposure: 0.42, fog: [1.18, 1.33, 1.41], density: 0.0011, tint: [1.02, 1.0, 0.96], bloom: 0.7, grain: 0.05, sat: 0.97, warp: 0 },
+  grade: { exposure: 0.42, fog: [1.18, 1.33, 1.41], density: 0.0011, tint: [1.02, 1.0, 0.96], bloom: 0.7, grain: 0.03, sat: 0.97, warp: 0 },
   enter(c, o) {
     const sh = world.shore, p = c.player;
     Object.assign(p, { x: sh.spawn[0], y: 0, z: sh.spawn[2], yaw: sh.spawn[3], pitch: 0 });
@@ -798,10 +931,11 @@ stageDefs.beach = {
     if (dPark < 22 && !BE.park) { BE.park = true; c.say('an amusement park, past the beach. the rides are running.', 5.5); c.say('nobody is at the controls. pieces of the track are missing.', 6); }
     if (dHotel < 22 && !BE.hotel) { BE.hotel = true; c.say('a hotel on the shore. there is a party on the top floor.', 5.5); c.say('you can hear it. you cannot see anyone.', 5); }
     if (p.z > sh.water - 6 && !BE.water) { BE.water = true; c.say('there is nowhere left to go but the water.', 5.5); }
-    if (BE.t > 9) c.sayOnce('beach2', 'the door you came out of has no handle on this side.', 5);
+    if (BE.t > 9 && tro.state === 'away') c.sayOnce('beach2', 'the door you came out of has no handle on this side.', 5);
     // the sand goes on down under the water, and so do you, as far as you can
     const onRoad0 = tro.state === 'riding' || tro.state === 'school' || tro.state === 'boarding';
-    if (!onRoad0) {
+    if (!onRoad0 && !BE.off) {
+      p.surface = Math.abs(p.z - sh.route[0][1]) < 3.6 ? 'tile' : 'sand';
       const sea = sh.sea, s = sea ? Math.max(0, p.z - sea.z0) : 0;
       p.y = sea ? -(sea.a * s + sea.b * s * s) : 0;
       p.speedK = s > 2 ? 0.55 : 1;
@@ -814,7 +948,13 @@ stageDefs.beach = {
       arcade: clamp(1.1 - dPark / 70, 0, 1) * 0.9, party: clamp(1.1 - dHotel / 60, 0, 1) });
     // the school door, round the side of the building
     const sd = sh.school_door;
-    if (tro.state !== 'riding' && p.x < sd[0] - 0.25 && Math.abs(p.z - sd[2]) < 1.3 && p.z < sh.spawn[2] - 20) c.goStage('school', { keep: true });
+    if (BE.off >= 1) {
+      const threshold = sd[0] - 0.6;
+      if (BE.lastX >= threshold && p.x < threshold && p.x > threshold - 1 && Math.abs(p.z - sd[2]) < 1.3) {
+        c.goStage('school', { keep: true });
+      }
+      BE.lastX = p.x;
+    }
   },
 };
 
@@ -822,11 +962,12 @@ stageDefs.beach = {
 let SC = {};
 stageDefs.school = {
   zones: ['sea', 'beach', 'trolley', 'school', 'classroom'], sky: true, shadows: true, skyGain: 1.9,
-  grade: { exposure: 1.05, fog: [0.62, 0.66, 0.62], density: 0.004, tint: [1.03, 1.0, 0.93], bloom: 0.75, grain: 0.07, sat: 0.82, warp: 0 },
+  grade: { exposure: 1.05, fog: [0.62, 0.66, 0.62], density: 0.004, tint: [1.03, 1.0, 0.93], bloom: 0.75, grain: 0.037, sat: 0.82, warp: 0 },
   enter(c, o) {
     const sh = world.shore, s = world.school, p = c.player;
     if (!o.keep) { Object.assign(p, { x: sh.school_door[0] - 1.2, z: sh.school_door[2], yaw: Math.PI / 2, pitch: 0 }); show('trolley', false); }
     else show('trolley', tro.state !== 'gone' && tro.state !== 'away');
+    schoolApproach(c);
     p.y = s.floor;
     SC = { t: 0 };
     c.say('inside, it is your elementary school.', 5.5);
@@ -848,7 +989,8 @@ stageDefs.school = {
     if (SC.end) {
       SC.end += dt;
       c.setGrade({ exposure: 1.05 + SC.end * 0.22, bloom: 0.75 + SC.end * 0.12, sat: Math.max(0.3, 0.82 - SC.end * 0.05) });
-      if (SC.end > 7.5 && !SC.out) { SC.out = true; c.fade(1, '#fff', 3200); c.wait(3400).then(() => c.endDream()); }
+      if (SC.end > 7.5 && !SC.out) { SC.out = true; c.fade(1, '#fff', 3200); }
+      if (SC.end > 10.9) { c.endDream(); return; }
     }
     c.audio.mix({ indoor: 0.15, muzak: 0, ocean: inClass ? 0.08 : 0.2, tones: SC.end ? 0.5 : 0.2, hum: 0.3, air: 0, radio: 0, clock: 0.7, arcade: 0, party: 0 });
   },
@@ -858,7 +1000,7 @@ stageDefs.school = {
 function resetAll() {
   U = {}; B = {}; HP = {}; BE = {}; SC = {}; H = {}; R = {};
   tro.state = 'away';
-  bath.tried.clear(); bath.tries = 0; bath.exit = null;
+  bath.tried.clear(); bath.exit = null;
   clearPortal();
   for (const n of ['hosp', 'airport']) if (zones[n]) zones[n].group.position.set(0, 0, 0);
   for (const k in doors) { doors[k].open = doors[k].want = 0; swingDoor(doors[k], 0); }
