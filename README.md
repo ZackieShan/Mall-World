@@ -12,6 +12,27 @@ Open `Mall-World-Windows-x64.exe` to play offline. The first launch can take
 a few seconds while it unpacks. Press `F11` for fullscreen or `Esc` to pause.
 The portable EXE is unsigned, so Windows may show an unknown publisher warning.
 
+### Controller
+
+Connect a standard gamepad and press the **bottom face button** to start.
+You can switch between controller, mouse and keyboard during the dream.
+Unplugging the active controller pauses the game. Reconnect and press the
+bottom face button to continue, or click the pause window.
+
+| Action | Xbox | PlayStation | Switch Pro |
+|---|---|---|---|
+| Walk and strafe | Left stick or D-pad | Left stick or D-pad | Left stick or D-pad |
+| Look around | Right stick | Right stick | Right stick |
+| Hurry while moving | Hold RT or LS | Hold R2 or L3 | Hold ZR or left stick click |
+| Start, use, resume or replay | A | × | B |
+| Pause or resume | Menu | Options | + |
+
+The game uses the standard Gamepad API layout. Button labels can differ if a
+driver reports your controller as another model. In a browser, use localhost
+or HTTPS and click the game once if the browser blocks sound.
+
+## The dream
+
 The game follows the "Mall World" shared dream in the order people tell it:
 
 1. **The mall.** The fountain, the food court, a bookstore, a candle store that
@@ -78,8 +99,9 @@ On Windows x64 with Node.js 24 and npm, open a terminal in this folder and run
 The portable executable is `dist/Mall-World-Windows-x64.exe`. It includes the
 Electron runtime, local copy of three.js, game files and baked assets. The
 build requires internet access to download tools. Playing is offline.
-The test starts the packaged game using software WebGL and checks that the
-mall renders with its shoppers. Use `npm start` to run the desktop app from source.
+The test starts the packaged game using software WebGL, checks that the
+mall renders with its shoppers and walks forward with simulated controller
+input. Use `npm start` to run the desktop app from source.
 
 To build on GitHub, open [Windows portable](https://github.com/ZackieShan/Mall-World/actions/workflows/windows.yml)
 and select **Run workflow**. The completed run includes a downloadable
@@ -96,6 +118,7 @@ With the local server running on port 8000, run these from the game folder.
 
     npm install --no-save --package-lock=false playwright-core
     node tests/playability.cjs
+    node tests/playability.cjs http://127.0.0.1:8000/ --controller
 
 Set `CHROMIUM` to your browser executable if it is outside
 `/usr/bin/chromium`. For another port, pass a URL such as

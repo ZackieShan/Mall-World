@@ -45,13 +45,17 @@ async function checkGame(contents) {
     const enter = document.getElementById('enter');
     const sleep = () => new Promise(resolve => setTimeout(resolve, 200));
     while (enter.disabled) await sleep();
-    enter.click();
+    const api = typeof navigator.getGamepads === 'function' && navigator.getGamepads() != null;
+    const pad = { index: 0, id: 'Xbox', mapping: 'standard', connected: true,
+      axes: [0, -1, 0, 0], buttons: [{ pressed: true }] };
+    Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] });
     const game = window.mall;
     while (game.S.time - game.S.startedAt < 0.3 || game.S.mode !== 'play') await sleep();
     const gl = game.renderer.getContext();
     const people = game.zones.food.people?.length || 0;
-    const ok = game.S.stage === 'mall' && !gl.isContextLost() && people > 0 && game.renderer.info.render.calls > 0;
-    return { ok, stage: game.S.stage, people, renderer: gl.getParameter(gl.VERSION) };
+    const controller = api && game.player.x > game.world.mall.spawn[0] + 0.1;
+    const ok = controller && game.S.stage === 'mall' && !gl.isContextLost() && people > 0 && game.renderer.info.render.calls > 0;
+    return { ok, controller, stage: game.S.stage, people, renderer: gl.getParameter(gl.VERSION) };
   })()`, true);
   await report(result);
 }
@@ -65,7 +69,8 @@ app.whenReady().then(async () => {
     width: testing ? 800 : 1280, height: testing ? 600 : 800,
     minWidth: 640, minHeight: 480, backgroundColor: '#002830',
     title: 'The Mall World', autoHideMenuBar: true,
-    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, backgroundThrottling: !testing },
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true,
+      autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: !testing },
   });
   win.removeMenu();
   const contents = win.webContents;

@@ -138,6 +138,8 @@ export function createAudio() {
 
   return {
     start,
+    // Browsers may require a pointer or key gesture after a gamepad start.
+    unlock() { if (ctx?.state === 'suspended') ctx.resume(); },
     pause() {
       if (!ctx) return;
       clearTimeout(muzakTimer);

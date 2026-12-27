@@ -7,6 +7,7 @@ import { THREE, $, canvas, params, TOUCH, LOW, renderer, scene, camera, world, z
   loadWorld, buildSigns, trimLightmaps, capture } from './engine.js';
 import { loadPeople, populate, updatePeople } from './people.js';
 import { createAudio } from './audio.js';
+import { pollController, clearController } from './controller.js';
 import { stageDefs, dbg } from './stages.js';
 
 // ------------------------------------------------------------------- state
@@ -18,7 +19,8 @@ export const S = {
 export const player = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, bob: 0, stride: 0, r: 0.3, eye: 1.62, surface: 'tile', speedK: 1, walkSpeed: 1.85 };
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const keys = {};
-const input = { mx: 0, mz: 0, lookX: 0, lookY: 0, run: false, use: false };
+const input = { mx: 0, mz: 0, moveZ: 0, lookX: 0, lookY: 0, run: false };
+let padLabels = null;
 
 // --------------------------------------------------------------- messages
 const msgEl = $('msg');
@@ -49,15 +51,20 @@ const voiceEl = $('voice');
 let voiceUntil = 0;
 export function voice(text, hold = 2.6) { voiceEl.textContent = text; voiceEl.classList.add('on'); voiceUntil = S.time + hold; }
 
-// a thing you can do: shown as a small prompt, done with E / click / tap
+// a thing you can do
 const promptEl = $('prompt');
 let promptAction = null;
 export function prompt(text, action) {
   promptAction = text ? action : null;
   if (promptEl.dataset.t === text) return;
   promptEl.dataset.t = text || '';
-  promptEl.textContent = text ? (TOUCH ? text : text + '   (E)') : '';
+  renderPrompt();
   promptEl.classList.toggle('on', !!text);
+}
+function renderPrompt() {
+  const text = promptEl.dataset.t || '';
+  const button = padLabels?.use || (TOUCH ? '' : 'E');
+  promptEl.textContent = text && button ? text + '   (' + button + ')' : text;
 }
 function doUse() {
   if (S.mode !== 'play' || S.paused || !promptAction) return;
@@ -136,8 +143,50 @@ export const inRect = (r, x, z, pad = 0) => x > r[0] - pad && x < r[2] + pad && 
 
 // -------------------------------------------------------------------- input
 let locked = false, dragging = false;
+const pauseHint = document.querySelector('#pause p.small');
+const defaultPause = pauseHint.textContent;
+let defaultKeys;
+function showControls(labels) {
+  if (labels === padLabels) return;
+  padLabels = labels;
+  const suffix = labels ? '  (' + labels.use + ')' : '';
+  const guide = labels && 'Left stick / D-pad = walk · Right stick = look · ' +
+    labels.run + ' / L3 = hurry · ' + labels.use + ' = use · ' + labels.menu + ' = pause';
+  $('keys').textContent = guide || defaultKeys;
+  $('enter').textContent = 'Fall asleep' + suffix;
+  $('again').textContent = 'Dream again' + suffix;
+  pauseHint.textContent = guide ? guide + '. Press ' + labels.use + ' or ' + labels.menu + ' to resume.' : defaultPause;
+  canvas.style.cursor = labels ? 'none' : '';
+  renderPrompt();
+}
+function localControls() {
+  clearController();
+  showControls(null);
+}
+function localGesture() {
+  localControls();
+  if (S.mode === 'play' && !S.paused) audio.unlock();
+}
+function readController() {
+  const { lost, selected: pad } = pollController();
+  if (lost) {
+    showControls(null);
+    pause();
+    if (S.paused) pauseHint.textContent = 'Controller disconnected. Reconnect and press the bottom face button, or click to resume.';
+  }
+  if (!pad) return null;
+  showControls(pad.labels);
+  if (pad.use || pad.menu) {
+    if (S.mode === 'title') begin();
+    else if (S.mode === 'end') $('again').click();
+    else if (S.paused) resume();
+    else if (pad.menu) pause();
+    else doUse();
+  }
+  return pad;
+}
 function lock() {
-  if (TOUCH || locked || !canvas.requestPointerLock) return;
+  if (padLabels || TOUCH || locked || !canvas.requestPointerLock) return;
   try { canvas.requestPointerLock()?.catch(() => {}); } catch { /* drag-to-look still works */ }
 }
 function resetInput() {
@@ -145,7 +194,7 @@ function resetInput() {
   dragging = input.run = false;
   touches.move = touches.look = null;
   stick.style.display = 'none';
-  input.mx = input.mz = input.lookX = input.lookY = 0;
+  input.mx = input.mz = input.moveZ = input.lookX = input.lookY = 0;
   player.vx = player.vz = 0;
 }
 function pause() {
@@ -159,12 +208,15 @@ function pause() {
 function resume() {
   if (!S.paused || document.hidden) return;
   S.paused = false;
+  if (!padLabels) pauseHint.textContent = defaultPause;
   last = 0;
   $('pause').classList.add('hidden');
   audio.resume();
   lock();
 }
+addEventListener('pointerdown', localGesture, true);
 addEventListener('keydown', (e) => {
+  localGesture();
   if (S.mode !== 'play') return;
   if (e.code === 'Escape' && !e.repeat) { pause(); return; }
   if (S.paused) {
@@ -193,6 +245,7 @@ canvas.addEventListener('mousedown', () => {
 addEventListener('mouseup', () => { dragging = false; });
 addEventListener('mousemove', (e) => {
   if (S.mode !== 'play' || S.paused) return;
+  if (e.movementX || e.movementY) localControls();
   if (locked || dragging) { input.lookX += e.movementX; input.lookY += e.movementY; }
 });
 
@@ -235,21 +288,24 @@ canvas.addEventListener('touchcancel', touchEnd);
 
 // ------------------------------------------------------------------- player
 export const cam = { roll: 0, lift: 0, shake: 0, fovAdd: 0 };
-function updatePlayer(dt, t) {
+function updatePlayer(dt, t, pad) {
   if (!S.lockLook) {
     const sens = 0.0022;
     player.yaw -= input.lookX * sens; player.pitch -= input.lookY * sens;
     const turn = (keys.ArrowLeft || keys.KeyQ ? 1 : 0) - (keys.ArrowRight ? 1 : 0);
-    player.yaw += turn * 1.9 * dt;
+    player.yaw += (turn * 1.9 - (pad?.lookX || 0) * 2.55) * dt;
+    player.pitch -= (pad?.lookY || 0) * 1.85 * dt;
     player.pitch = Math.max(-1.35, Math.min(1.35, player.pitch));
   }
   input.lookX = input.lookY = 0;
+  // The escalator still responds to forward input while carrying the player.
+  input.moveZ = input.mz + (pad?.mz || 0) + (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
   let moved = 0;
   if (!S.lockMove) {
-    let mx = input.mx + (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
-    let mz = input.mz + (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
+    let mx = input.mx + (pad?.mx || 0) + (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+    let mz = input.moveZ;
     const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
-    const run = keys.ShiftLeft || keys.ShiftRight || input.run;
+    const run = keys.ShiftLeft || keys.ShiftRight || input.run || pad?.run;
     const speed = (run ? 5.1 : player.walkSpeed) * player.speedK;
     const s = Math.sin(player.yaw), c = Math.cos(player.yaw);
     const tx = (mx * c + mz * s) * speed, tz = (-mx * s + mz * c) * speed;
@@ -382,6 +438,7 @@ export async function endDream() {
 let last = 0;
 function frame(ms) {
   requestAnimationFrame(frame);
+  const pad = readController();
   if (S.paused) return;
   // Motion, captions, fades and scene changes share a clock that stops on pause.
   const elapsed = last ? (ms - last) / 1000 : 0.016;
@@ -393,8 +450,8 @@ function frame(ms) {
   updateMessages(t);
   if (voiceUntil && t > voiceUntil) { voiceEl.classList.remove('on'); voiceUntil = 0; }
   if (S.mode === 'play' && stage) {
-    if (!TOUCH && !locked && S.stage === 'mall' && t - S.startedAt > 9) sayOnce('drag', 'drag to look around.', 3.5);
-    const moved = updatePlayer(dt, t);
+    if (!padLabels && !TOUCH && !locked && S.stage === 'mall' && t - S.startedAt > 9) sayOnce('drag', 'drag to look around.', 3.5);
+    const moved = updatePlayer(dt, t, pad);
     dynColliders.length = 0;
     updatePeople(dt, t, player, dynColliders);
     if (stage.update) stage.update(ctx, dt, t, moved);
@@ -432,6 +489,7 @@ loadWorld((f) => { bar.style.width = Math.round(f * 100) + '%'; }).then(async ()
   btn.disabled = false;
   btn.textContent = 'Fall asleep';
   if (TOUCH) $('keys').innerHTML = 'left thumb = walk &nbsp;|&nbsp; right thumb = look &nbsp;|&nbsp; tap a button to use it';
+  defaultKeys = $('keys').textContent;
   requestAnimationFrame(frame);
   if (params.has('debug')) {
     window.mall = { S, player, camera, scene, renderer, world, zones, extras, dyn, post, stageDefs, goStage, ctx, dbg,

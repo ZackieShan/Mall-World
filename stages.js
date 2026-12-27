@@ -338,7 +338,7 @@ stageDefs.hall = {
         if (ly > 0.45 && Math.abs(p.x - hall.x) < 0.6) { H.ride = { s: ly }; c.S.lockMove = true; c.audio.rumble(0.25); }
       }
     } else {
-      const r = H.ride, fwd = (c.keys.KeyW || c.keys.ArrowUp || c.input.mz < -0.3) ? 1 : 0;
+      const r = H.ride, fwd = c.input.moveZ < -0.3 ? 1 : 0;
       if (!fwd && r.s > 4 && r.s < 12) c.sayOnce('escWalk', 'you can still walk forward.', 3);
       r.s += (E.v + fwd * 1.35) * dt;
       if (!fwd) { let rel = (((r.s - E.off) % E.gap) + E.gap) % E.gap; if (rel > E.gap / 2) rel -= E.gap; r.s -= rel * Math.min(1, dt * 5); }
